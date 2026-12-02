@@ -168,3 +168,44 @@ func TestInviteAndRemoveOrgAndEmailSources(t *testing.T) {
 		}
 	}
 }
+
+// With FLY_ORG set, a lone argument equal to the organization slug is the
+// slug, not the email, so the missing email is prompted for.
+func TestInviteAndRemoveLoneSlugArgIsNotEmail(t *testing.T) {
+	t.Setenv("FLY_ORG", "acme")
+
+	for _, sub := range []struct {
+		cmd *cobra.Command
+		run func(context.Context) error
+	}{
+		{newInvite(), runInvite},
+		{newRemove(), runRemove},
+	} {
+		invited := false
+
+		io, _, _, _ := iostreams.Test()
+		ctx := iostreams.NewContext(t.Context(), io)
+		ctx = uiexutil.NewContextWithClient(ctx, &mock.UiexClient{
+			GetOrganizationFunc: func(_ context.Context, slug string) (*uiex.Organization, error) {
+				return &uiex.Organization{ID: slug + "-id", Slug: slug}, nil
+			},
+		})
+		ctx = flyutil.NewContextWithClient(ctx, &mock.Client{
+			GetDetailedOrganizationBySlugFunc: func(context.Context, string) (*fly.OrganizationDetails, error) {
+				return &fly.OrganizationDetails{}, nil
+			},
+			CreateOrganizationInviteFunc: func(context.Context, string, string) (*fly.Invitation, error) {
+				invited = true
+
+				return nil, errors.New("must not invite")
+			},
+		})
+
+		flag.Add(sub.cmd, flag.Org())
+		require.NoError(t, sub.cmd.Flags().Parse([]string{"acme"}))
+
+		err := sub.run(flag.NewContext(ctx, sub.cmd.Flags()))
+		require.True(t, prompt.IsNonInteractive(err), "got %v", err)
+		require.False(t, invited)
+	}
+}

@@ -77,11 +77,14 @@ func orgAndEmailFromArgs(ctx context.Context, filters ...Filter) (*uiex.Organiza
 	args := flag.Args(ctx)
 
 	slugIsPositional := flag.GetOrg(ctx) == ""
-	if !slugIsPositional && len(args) > 1 {
-		if args[0] != flag.GetOrg(ctx) {
+	if !slugIsPositional && len(args) > 0 {
+		switch {
+		case args[0] == flag.GetOrg(ctx):
+			// The slug repeats --org or FLY_ORG, so the email, if any, follows it.
+			slugIsPositional = true
+		case len(args) > 1:
 			return nil, "", fmt.Errorf("organization argument %q conflicts with --org or FLY_ORG %q; pass only one", args[0], flag.GetOrg(ctx))
 		}
-		slugIsPositional = true
 	}
 
 	org, err := OrgFromEnvVarOrFirstArgOrSelect(ctx, filters...)
